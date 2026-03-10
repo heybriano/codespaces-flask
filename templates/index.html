@@ -1,19 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
-
+</head>
 <body>
-    <div class="App">
-        <header class="App-header">
-            <img src="{{ url_for('static', filename='Octocat.png') }}" class="App-logo" alt="logo" />
-            <p>
-                GitHub Codespaces <span class="heart">♥️</span> Flask
-            </p>
-            <p class="small">
-                Edit <code>templates/index.html</code> and refresh to see your changes!
-            </p>
-        </header>
-    </div>
-</body>
+    <div class="container">
+        <h1>Script Writer with TTS Voice Bot</h1>
+        <form id="ideaForm">
+            <label for="style">Style:</label>
+            <select id="style">
+                <option value="narrative story">Narrative Story</option>
+                <option value="non-fiction documentary">Non-Fiction Documentary</option>
+            </select><br>
 
+            <label for="type">Type:</label>
+            <select id="type">
+                <option value="comedy">Comedy</option>
+                <option value="drama">Drama</option>
+            </select>
+            <input type="text" id="typeInput" placeholder="other type"><br>
+
+            <label for="tenor">Tenor:</label>
+            <select id="tenor">
+                <option value="mature">Mature</option>
+            </select><br>
+
+            <label for="ideas">Your Ideas:</label><br>
+            <textarea id="ideas" rows="4" cols="50"></textarea><br>
+            <button type="button" id="voiceInput">Speak Your Ideas</button><br>
+
+            <button type="submit">Generate Story Outlines</button>
+        </form>
+
+        <div id="outlines" style="display:none;">
+            <h2>Select a Story Outline:</h2>
+            <ul id="outlineList"></ul>
+            <button id="selectOutline">Generate Script</button>
+        </div>
+
+        <div id="script" style="display:none;">
+            <h2>Generated Script:</h2>
+            <textarea id="scriptText" rows="8" cols="60"></textarea><br>
+            <button id="speakScript">Speak Script</button>
+        </div>
+
+        <div id="chat" style="margin-top:2em;">
+            <h2>Voice Conversation</h2>
+            <div id="chatLog" style="border:1px solid #ccc; padding:0.5em; height:200px; overflow:auto;"></div>
+            <button id="talkBtn">Talk to Bot</button>
+            <br><br>
+            <textarea id="chatInput" rows="3" cols="60" placeholder="Type or paste a script/message..."></textarea><br>
+            <button id="sendTxtBtn">Send Text</button>
+        </div>
+
+        <audio id="audioPlayer" controls style="display:none;"></audio>
+    </div>
+
+    <script>
+        document.getElementById('ideaForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const style = document.getElementById('style').value;
+            const typeSelect = document.getElementById('type').value;
+            const typeInput = document.getElementById('typeInput').value.trim();
+            const type = typeInput || typeSelect;
+            const tenor = document.getElementById('tenor').value;
+            const ideas = document.getElementById('ideas').value;
+
+            const response = await fetch('/generate_outlines', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ style, type, tenor, ideas })
+            });
+            const data = await response.json();
+            if (data.outlines) {
+                const list = document.getElementById('outlineList');
+                list.innerHTML = '';
+                data.outlines.forEach((outline, index) => {
+                    const li = document.createElement('li');
+                    li.innerHTML = `<input type="radio" name="outline" value="${outline}"> ${outline}`;
+                    list.appendChild(li);
+                });
+                document.getElementById('outlines').style.display = 'block';
+            }
+        });
+
+        document.getElementById('selectOutline').addEventListener('click', async () => {
+            const selected = document.querySelector('input[name="outline"]:checked');
+            if (!selected) return alert('Select an outline');
+            const outline = selected.value;
+
+            const response = await fetch('/generate_script', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ outline })
+            });
+            const data = await response.json();
+            if (data.script) {
+                document.getElementById('scriptText').value = data.script;
+                document.getElementById('script').style.display = 'block';
+            }
+        });
+
+        document.getElementById('speakScript').addEventListener('click', async () => {
+            const script = document.getElementById('scriptText').value;
+            const response = await fetch('/speak', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ script })
+            });
+            const data = await response.json();
+            if (data.audio_url) {
+                const audio = document.getElementById('audioPlayer');
+                audio.src = data.audio_url;
+                audio.style.display = 'block';
+                audio.play();
+            }
+        });
+
+        document.getElementById('talkBtn').addEventListener('click', () => {
+            const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            recognition.lang = 'en-US';
+            recognition.start();
+            recognition.onresult = async (event) => {
+                const userText = event.results[0][0].transcript;
+                sendChatMessage(userText);
+            };
+        });
+
+        document.getElementById('sendTxtBtn').addEventListener('click', () => {
+            const txt = document.getElementById('chatInput').value.trim();
+            if (txt) {
+                sendChatMessage(txt);
+                document.getElementById('chatInput').value = '';
+            }
+        });
+
+        async function sendChatMessage(userText) {
+            const log = document.getElementById('chatLog');
+            log.innerHTML += `<div><strong>You:</strong> ${userText}</div>`;
+            const resp = await fetch('/voice_chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: userText })
+            });
+            const data = await resp.json();
+            if (data.response) {
+                log.innerHTML += `<div><strong>Bot:</strong> ${data.response}</div>`;
+                const audio = document.getElementById('audioPlayer');
+                audio.src = data.audio_url;
+                audio.style.display = 'block';
+                audio.play();
+            }
+            log.scrollTop = log.scrollHeight;
+        }
+
+        document.getElementById('voiceInput').addEventListener('click', () => {
+            const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            recognition.lang = 'en-US';
+            recognition.start();
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                document.getElementById('ideas').value = transcript;
+            };
+        });
+</body>
 </html>
